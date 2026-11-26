@@ -174,6 +174,12 @@ end function;
  * toKpS <- map from K to KpS.
 **/
 function computeGModuleStructure(G, phi, p, KpS, toKpS)
+	// With no group generators, specify the Selmer dimension by its identity action.
+	if #G eq 1 then
+		mats := [IdentityMatrix(GF(p), Ngens(KpS))];
+		return GModule(G, mats), mats;
+	end if;
+
 	// just assume magma version is >= 2.28-5 for now
 	gensG := [];
 	v1,v2,v3 := GetVersion();
@@ -301,6 +307,20 @@ end function;
  *       For relative extensions, use nextStep_rel instead.
 **/ 
 function nextStep(K, S, P, f : q := 2, CyclicCheck := false)
+	// Input checking
+    error if not IsPrime(q), "nextStep_rel: q must be prime.";
+    error if Type(f) ne RngIntElt, "nextStep_rel: f must be an integer.";
+    error if f lt 1, "nextStep_rel: f must be positive.";
+    if f gt 1 then
+        error if PrimeDivisors(f) ne [q],
+            "nextStep_rel: f must be a power of q.";
+    end if;
+    error if q notin S, "nextStep_rel: S must contain q.";
+    error if not IsEmpty(Set(S) meet Set(P)),
+        "nextStep_rel: tested primes must lie outside S.";
+
+	
+	
 	print "Computing ring of integers of base field...";
 	t0 := Realtime();
 	OK := Integers(K);
@@ -491,7 +511,8 @@ end function;
  * 4. Finds submodules satisfying the relative residual degree conditions
  * 
  * Parameters:
- * K0 <- Base number field (with [K_0:Q] > 1)
+ * K0 <- Base number field (with [K_0:Q] > 1). A relative presentation is
+ *       converted internally to an absolute field before embedding it in K.
  * K <- Current tower field K_i (Galois q-extension of the embedded K_0)
  * S <- Set of rational primes where ramification is allowed
  * P <- Rational test primes outside S; every base prime above each is tested
@@ -510,6 +531,7 @@ end function;
  *       For absolute extensions over Q, use nextStep instead.
 **/ 
 function nextStep_rel(K0, K, S, P, f : q := 2)
+	// Input checking
     error if not IsPrime(q), "nextStep_rel: q must be prime.";
     error if Type(f) ne RngIntElt, "nextStep_rel: f must be an integer.";
     error if f lt 1, "nextStep_rel: f must be positive.";
@@ -521,8 +543,14 @@ function nextStep_rel(K0, K, S, P, f : q := 2)
     error if not IsEmpty(Set(S) meet Set(P)),
         "nextStep_rel: tested primes must lie outside S.";
 
+
+	
 	print "Computing ring of integers of base field and checking subfields...";
 	t0 := Realtime();
+    // An absolute presentation includes the whole base in its generators.
+    if not IsAbsoluteField(K0) then
+        K0 := AbsoluteField(K0);
+    end if;
 	hasBase, baseEmbedding := IsSubfield(K0, K);
     error if not hasBase, "nextStep_rel: K0 must embed in K.";
 	Krel := RelativeField(K0, K);
