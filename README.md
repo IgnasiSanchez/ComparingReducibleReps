@@ -10,16 +10,29 @@ Magma code for the paper by Nuno Freitas and Ignasi Sánchez-Rodríguez. [Paper 
 
 | Example | Command at the Magma prompt | Expected result |
 | --- | --- | --- |
-| [3-adic without GRH](Example3AdicWithoutGRH.m) over $\mathbb Q(\sqrt{-3})$ (§§7–8) | `load "Example3AdicWithoutGRH.m";` | Absolute degrees $2,18,54$. Stops at degree $54$ using Theorem 8.1, since the last layer is cyclic of degree $3$. |
-| [Same 3-adic tower with GRH](Example3Adic.m) (§7) | `load "Example3Adic.m";` | Same tower field as in the previous example but it continues checking that there is no more layers after the field of absolute degree 54. |
+| [3-adic without GRH](Example3AdicWithoutGRH.m) over $\mathbb Q(\sqrt{-3})$ (§§7–8) | `load "Example3AdicWithoutGRH.m";` | Absolute degrees $2,18,54$. Stops by Theorem 8.1 because the last layer is cyclic of degree $3$, then prints $T$ and $T'$. |
+| [Same 3-adic tower with GRH](Example3Adic.m) (§7) | `load "Example3Adic.m";` | Checks stabilization at absolute degree $54$, then prints $T$ and $T'$ for the same extension. |
 | [Grenié’s 2-adic example](ExampleOfGrenie.m) over $\mathbb Q$, with GRH (§6) | `load "ExampleOfGrenie.m";` | Absolute degrees $1,4,32,64$. Checks the degree-$64$ field against the reference polynomial and prints $T$ and $T'$ after stabilization. |
 
-Each driver stores the fields in `middleExtensions`, starting with $K_0$ at index 1. After the 3-adic run, for example, you can inspect the degrees and recover the last field with
+Each driver stores the fields in `middleExtensions`, starting with $K_0$ at index 1. After either 3-adic run, `T` and `Tprime` contain prime ideals of $K=\mathbb Q(\sqrt{-3})$. To inspect the tower degrees and the absolute norms of the ideals, run
 
 ```magma
 [ AbsoluteDegree(F) : F in middleExtensions ];  // [ 2, 18, 54 ]
 L := middleExtensions[#middleExtensions];
+[ AbsoluteNorm(p) : p in T ];       // [ 4, 7, 7, 19, 73 ]
+[ AbsoluteNorm(p) : p in Tprime ];  // [ 4, 7, 7, 13, 13, 19, 19, 25, 73, 73 ]
 ```
+
+Writing $a$ for the generator of $K$ used in the drivers, with $a^2-a+1=0$, the ideals are
+
+$$
+\begin{aligned}
+T  &= \{(2), (7,a+2), (7,a+4), (19,a+7), (73,a+8)\}, \\
+T' &= T \cup \{(5), (13,a+3), (13,a+9), (19,a+11), (73,a+64)\}.
+\end{aligned}
+$$
+
+The printed $T'$ covers the first and second powers of the selected Frobenius elements in the finite quotient. When the two representations have equal determinants, comparing traces at the five ideals in $T$ suffices (Corollary 7.3(2)).
 
 ## Reproduce Grenié’s prime lists
 
@@ -44,6 +57,8 @@ assert frob[5]^3 in Class(Parent(frob[5]), frob[13]);
 ## Compute a new example
 
 Save this as `MyExample.m`, set the MagmaPolred path, and run `load "MyExample.m";` from the repository directory. Edit the inputs for your example. The base field must contain the $q$-th roots of unity.
+
+If `K0` has a relative presentation, `nextStep_rel` converts it internally to an absolute field before computing the tower step.
 
 ```magma
 AttachSpec("/path/to/MagmaPolred/spec");
@@ -79,12 +94,21 @@ end while;
 
 if overQ then
     T, Tprime := FrobeniusPrimeSets(L, S, n);
-    print "T =", T;
-    print "T' =", Tprime;
+else
+    assert IsSubfield(K0, L);
+    Lrel := RelativeField(K0, L);
+    Sbase := &join [{v[1] : v in Factorization(p*Integers(K0))} : p in S];
+    T, Tprime := FrobeniusPrimeSets(Lrel, Sbase, n);
 end if;
+print "T =", T;
+print "T' =", Tprime;
 ```
 
-Before identifying `L` with $K_S$, check the exponent and stopping hypotheses in §§4–5. Over $\mathbb Q$, `Tprime` records Frobenius power classes in the finite quotient. A trace-only comparison also needs a justification for the Frobenius lifts (Remark 4.2). For relative prime lists, see the [§7 example](FrobeniusWithRelativeDecGrp.m).
+For a relative extension, `T`, `Tprime` and any supplied `Candidates` contain prime ideals of the base field. The search takes them in increasing absolute norm. If the determinants agree, pass `EqualDeterminants := true`.
+
+For one unramified base prime `p`, use `g, P, action := RelativeFrobeniusElement(Lrel, p);`. The automorphism `action(g)` induces the arithmetic Frobenius modulo `P`. For repeated queries, `F, action := RelativeFrobeniusClassMap(Lrel : UseResolvents := true);` prepares the Dokchitser resolvents once, and `F(p)` returns a representative of the class. The same option is available in `FrobeniusPrimeSets`. [Relative Frobenius](RelativeFrobenius.m) · [Dokchitser and Dokchitser, §5](https://arxiv.org/abs/1009.5388)
+
+Before identifying `L` with $K_S$, check the exponent and stopping hypotheses in §§4–5. `Tprime` records power classes in the finite quotient. A trace-only comparison also needs a justification for the Frobenius lifts (Remark 4.2).
 
 ## Acknowledgements
 

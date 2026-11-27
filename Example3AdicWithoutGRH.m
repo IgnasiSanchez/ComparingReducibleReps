@@ -1,6 +1,7 @@
 AttachSpec("spec"); // Necessary: https://github.com/edgarcosta/MagmaPolred
 SetNthreads(4);
 load "TowerFieldAlgorithm.m";
+load "FrobeniusPrimeSets.m";
 
 // Algorithm parameters for the 3-adic example
 q := 3;
@@ -45,3 +46,14 @@ while true do
         break;
     end if;
 end while;
+
+// Compare primes over the quadratic base using the last field saved by the tower.
+Llast := middleExtensions[#middleExtensions];
+error if not IsSubfield(K, Llast), "The last tower field must contain the quadratic base.";
+Lrel := RelativeField(K, Llast);
+Sbase := &join[{v[1] : v in Factorization(p*Integers(K))} : p in S];
+
+// In dimension two, T also suffices for traces when the determinants agree.
+T, Tprime := FrobeniusPrimeSets(Lrel, Sbase, 2 : UseResolvents := true);
+print "T =", T;
+print "T' (without assuming equal determinants) =", Tprime;

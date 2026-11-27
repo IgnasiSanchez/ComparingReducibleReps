@@ -1,3 +1,5 @@
+load "RelativeFrobenius.m";
+
 /*
  * For each maximal cyclic subgroup up to G-conjugacy, return the element
  * class numbers of all its generators. classOf is ClassMap(G).
@@ -22,95 +24,138 @@ function maximalCyclicGeneratorClasses(G, classOf)
     return [C : C in cyclicClasses | IsEmpty(C meet properClasses)];
 end function;
 
+// Order prime ideals by absolute norm. At equal norm, their Hermite basis
+// matrices in the same absolute maximal order distinguish the actual ideals.
+function orderedBasePrimes(primes, Oabs)
+    keys := [<AbsoluteNorm(p), Eltseq(BasisMatrix(Oabs!!p)), i>
+        where p is primes[i] : i in [1..#primes]];
+    return [Universe(primes) | primes[t[3]] : t in Sort(keys)];
+end function;
+
 /*
- * Compute the comparison prime lists for a finite Galois extension L/Q.
- * L                 Absolute number field (or Q).
- * S                 Rational primes excluded by the comparison problem.
- * n                 Dimension of the representations.
- * Candidates        Optional sequence or set of rational primes to search.
- *                   The default searches successive primes until coverage.
- *                   Both modes use increasing order and skip S and ramification.
- * EqualDeterminants Set true when the two determinants are known to agree.
+ * Comparison prime sets for a finite Galois extension L/K.
+ * L: an absolute field for K = Q, or a relative presentation over K.
+ * S, Candidates: rational primes over Q; otherwise prime ideals of O_K.
+ * n: representation dimension. EqualDeterminants uses powers through n-1.
+ * UseResolvents: for relative fields, precompute Dokchitser class resolvents
+ * and use the residue-action method at exceptional primes.
  *
- * T takes the first eligible prime generating each maximal cyclic subgroup
- * up to conjugacy. For each such Frobenius g, Tprime represents the classes
- * of g^k for 1 <= k <= n (n-1 with equal determinants), once per nonidentity
- * class, at the first eligible prime. The identity itself has known trace n.
- * For the trivial group the identity suffices and both prime lists are empty.
+ * T selects one generator per maximal cyclic subgroup up to conjugacy.
+ * Tprime covers the nonidentity classes of the selected generators' powers
+ * through n (or n-1). Each uses the first eligible prime for its class.
+ * Relative primes are ordered by absolute norm, with the ideal basis breaking
+ * ties. Both searches skip S and ramified primes. Insufficient Candidates
+ * raise an error. The trivial group returns two empty lists.
  *
- * The optional third return value maps each selected prime to its Frobenius
- * element in the common permutation group. This certifies finite-group class
- * coverage; applying a trace comparison to Galois lifts uses the theorem's
- * hypotheses. An insufficient candidate list raises an error.
+ * The optional third result maps each selected prime to an arithmetic
+ * Frobenius representative in the common group. This certifies coverage in
+ * Gal(L/K); a trace-only comparison also needs justification for the lifts.
  */
-function FrobeniusPrimeSets(L, S, n : Candidates := false, EqualDeterminants := false)
+function FrobeniusPrimeSets(L, S, n : Candidates := false,
+                                      EqualDeterminants := false,
+                                      UseResolvents := false)
     error if Type(L) ne FldRat and not ISA(Type(L), FldNum),
-        "L must be an absolute number field over Q.";
-    error if Type(L) ne FldRat and not IsAbsoluteField(L),
-        "FrobeniusPrimeSets requires an absolute extension over Q.";
+        "L must be a number field or Q.";
+    relative := Type(L) ne FldRat and not IsAbsoluteField(L);
     error if Type(n) ne RngIntElt or n lt 1, "n must be a positive integer.";
     error if Type(EqualDeterminants) ne BoolElt, "EqualDeterminants must be boolean.";
-    error if Type(S) notin {SeqEnum, SetEnum} or
-        not forall{p : p in S | Type(p) eq RngIntElt and IsPrime(p)},
-        "S must be a sequence or set of rational primes.";
-    excluded := {Integers() | p : p in S};
+    error if Type(UseResolvents) ne BoolElt or (UseResolvents and not relative),
+        "UseResolvents is a boolean option for relative fields.";
+    if relative then
+        K := BaseField(L);
+        OK := Integers(K);
+        Oabs := Integers(AbsoluteField(K));
+        primeParent := PowerIdeal(OK);
+        valid := func<p | relativePrimeIsValid(OK,p)>;
+        kind := "prime ideals of the base maximal order";
+    else
+        primeParent := Integers();
+        valid := func<p | Type(p) eq RngIntElt and IsPrime(p)>;
+        kind := "rational primes";
+    end if;
+    error if Type(S) notin {SeqEnum, SetEnum} or not forall{p : p in S | valid(p)},
+        "S must be a sequence or set of " cat kind cat ".";
+    excluded := {primeParent | p : p in S};
 
     restricted := not (Candidates cmpeq false);
+    primes := [primeParent | ];
     if restricted then
         error if Type(Candidates) notin {SeqEnum, SetEnum} or
-            not forall{p : p in Candidates | Type(p) eq RngIntElt and IsPrime(p)},
-            "Candidates must be a sequence or set of rational primes.";
-        primes := Sort(SetToSequence({Integers() | p : p in Candidates}));
+            not forall{p : p in Candidates | valid(p)},
+            "Candidates must be a sequence or set of " cat kind cat ".";
+        primes := SetToSequence({primeParent | p : p in Candidates});
+        if relative then
+            primes := orderedBasePrimes(primes, Oabs);
+        else
+            Sort(~primes);
+        end if;
     end if;
     if Type(L) eq FldRat or Degree(L) eq 1 then
-        return [Integers() | ], [Integers() | ], AssociativeArray();
+        return [primeParent | ], [primeParent | ], AssociativeArray();
     end if;
 
-    // Use the permutation model chosen by FrobeniusElement, including when
-    // Magma changes the defining polynomial for its Artin representations.
-    G := Group(PermutationCharacter(L));
-    error if Order(G) ne Degree(L), "L must be Galois over Q.";
+    if relative then
+        ctx := relativeFrobeniusContext(L);
+        G := ctx[1];
+        relativeClass := relativeFrobeniusClassEvaluator(ctx,UseResolvents);
+    else
+        // Use the permutation model chosen by Magma's FrobeniusElement.
+        G := Group(PermutationCharacter(L));
+        error if Order(G) ne Degree(L), "L must be Galois over Q.";
+        discriminant := Discriminant(Integers(L));
+    end if;
     classOf := ClassMap(G);
     remaining := maximalCyclicGeneratorClasses(G, classOf);
-    discriminant := Discriminant(Integers(L));
     powerBound := EqualDeterminants select n-1 else n;
     selected := [];
     required := {Integers() | };
     firstAt := AssociativeArray();
-    p := 1;
-    index := 0;
+    seen := [];
+    bound := 1;
+    index := 1;
     while not IsEmpty(remaining) or not (required subset Keys(firstAt)) do
-        if restricted then
-            index +:= 1;
-            error if index gt #primes, Sprintf(
+        if index gt #primes then
+            error if restricted, Sprintf(
                 "Candidates exhausted: %o maximal cyclic subgroup classes and %o known power classes still missing.",
                 #remaining, #(required diff Keys(firstAt)));
-            p := primes[index];
-        else
-            p := NextPrime(p);
-        end if;
-        if p in excluded or discriminant mod p eq 0 then
+            upper := Max(16, 2*bound);
+            if relative then
+                batch := [primeParent | p : p in PrimesUpTo(upper,K) | AbsoluteNorm(p) gt bound];
+                primes := orderedBasePrimes(batch, Oabs);
+            else
+                primes := PrimesInInterval(bound+1, upper);
+            end if;
+            index := 1;
+            bound := upper;
             continue;
+        end if;
+        p := primes[index];
+        index +:= 1;
+        if p in excluded then continue; end if;
+        if relative then
+            g := relativeClass(p);
+            if g cmpeq false then continue; end if;  // ramified in L/K
+        else
+            if discriminant mod p eq 0 then continue; end if;
+            g := G!FrobeniusElement(L, p);
         end if;
 
-        g := G!FrobeniusElement(L, p);
         c := classOf(g);
-        if IsDefined(firstAt, c) then
-            continue;
-        end if;
+        if IsDefined(firstAt, c) then continue; end if;
         // A power class can occur before its generator's prime is selected.
         firstAt[c] := <p,g>;
+        Append(~seen,c);
         if exists(i){j : j in [1..#remaining] | c in remaining[j]} then
-            Append(~selected, c);
-            Remove(~remaining, i);
+            Append(~selected,c);
+            Remove(~remaining,i);
             for k in [1..Min(powerBound, Order(g)-1)] do
-                Include(~required, classOf(g^k));
+                Include(~required,classOf(g^k));
             end for;
         end if;
     end while;
 
-    T := [Integers() | firstAt[c][1] : c in selected];
-    Tprime := Sort([Integers() | firstAt[c][1] : c in required]);
+    T := [primeParent | firstAt[c][1] : c in selected];
+    Tprime := [primeParent | firstAt[c][1] : c in seen | c in required];
     witnesses := AssociativeArray();
     for c in Seqset(selected) join required do
         prime, g := Explode(firstAt[c]);
